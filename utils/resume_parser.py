@@ -1,21 +1,23 @@
-import os
+from pathlib import Path
+
 import pandas as pd
 
-def parse_resumes(resume_directory):
-    resumes = []
-    for filename in os.listdir(resume_directory):
-        if filename.endswith(".csv"):  # Example file type
-            file_path = os.path.join(resume_directory, filename)
-            df = pd.read_csv(file_path)
-            # Standardize column names
-            df.rename(columns={
-                'years_of_experience': 'experience',
-                'experience_years': 'experience'
-            }, inplace=True)
-            resumes.append(df)
-    if resumes:
-        resumes_df = pd.concat(resumes, ignore_index=True)
-    else:
-        resumes_df = pd.DataFrame()  # Return an empty DataFrame if no resumes found
-    print("Columns in DataFrame:", resumes_df.columns)  # Print DataFrame columns
-    return resumes_df
+COLUMNS = ["name", "email", "experience", "skills", "location"]
+OTHER_NAMES = {"years_of_experience": "experience", "experience_years": "experience"}
+
+
+def parse_resumes(folder):
+    """Read every CSV file in the folder into one table, with one row per email address."""
+    files = sorted(Path(folder).glob("*.csv"))
+    if not files:
+        raise ValueError(f"There are no CSV files in {folder}.")
+    tables = []
+    for file in files:
+        table = pd.read_csv(file).rename(columns=OTHER_NAMES)
+        missing = [column for column in COLUMNS if column not in table]
+        if missing:
+            raise ValueError(f"{file.name} has no column called {', '.join(missing)}.")
+        tables.append(table[COLUMNS])
+    resumes = pd.concat(tables, ignore_index=True)
+    resumes["experience"] = pd.to_numeric(resumes["experience"], errors="coerce")
+    return resumes.dropna(subset=["name", "email"]).drop_duplicates("email", ignore_index=True)
