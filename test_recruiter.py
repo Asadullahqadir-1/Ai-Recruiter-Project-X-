@@ -1,7 +1,10 @@
+from datetime import datetime, timedelta
+
 import pandas as pd
 import pytest
 
 from utils.candidate_sourcing import source_candidates
+from utils.interview_booking import book_interviews
 from utils.resume_parser import parse_resumes
 
 
@@ -38,3 +41,13 @@ def test_missing_column_is_named(tmp_path):
     (tmp_path / "a.csv").write_text("name,email\nAsma,a@example.com\n")
     with pytest.raises(ValueError, match="experience"):
         parse_resumes(tmp_path)
+
+
+def test_interviews_skip_weekends_and_never_overlap():
+    group = people(*[(f"P{n}", f"p{n}@example.com", n, "Python", "Remote") for n in range(1, 10)])
+    booked = book_interviews(group, datetime(2027, 1, 8, 15, 0), minutes=45)  # a Friday afternoon
+    assert booked["name"].iloc[0] == "P9"
+    times = [t.to_pydatetime() for t in booked["interview"]]
+    assert times[:2] == [datetime(2027, 1, 8, 15, 0), datetime(2027, 1, 11, 10, 0)]
+    assert all(later - earlier >= timedelta(minutes=45) for earlier, later in zip(times, times[1:]))
+    assert all(t.weekday() < 5 and 10 <= t.hour < 16 for t in times)
