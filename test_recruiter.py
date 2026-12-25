@@ -1,8 +1,13 @@
+import smtplib
+import sys
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
 
+import main
+from utils import email_automation
 from utils.candidate_sourcing import source_candidates
 from utils.interview_booking import book_interviews
 from utils.resume_parser import parse_resumes
@@ -51,3 +56,42 @@ def test_interviews_skip_weekends_and_never_overlap():
     assert times[:2] == [datetime(2027, 1, 8, 15, 0), datetime(2027, 1, 11, 10, 0)]
     assert all(later - earlier >= timedelta(minutes=45) for earlier, later in zip(times, times[1:]))
     assert all(t.weekday() < 5 and 10 <= t.hour < 16 for t in times)
+
+
+ARGUMENTS = ["main.py", "--start", "2099-01-05T10:00", "--company", "Example Ltd", "--position", "Developer", "--from-name", "Asma"]
+
+
+@pytest.fixture
+def server(monkeypatch):
+    fake = MagicMock()
+    fake.return_value.__enter__.return_value = fake
+    monkeypatch.setattr(email_automation.smtplib, "SMTP", fake)
+    return fake
+
+
+def test_nothing_is_sent_without_the_send_option(server, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ARGUMENTS)
+    main.main()
+    assert "none sent" in capsys.readouterr().out
+    server.assert_not_called()
+
+
+def test_send_needs_the_email_settings(server, monkeypatch):
+    monkeypatch.delenv("SMTP_USER", raising=False)
+    monkeypatch.delenv("SMTP_PASSWORD", raising=False)
+    monkeypatch.setattr(sys, "argv", [*ARGUMENTS, "--send"])
+    with pytest.raises(ValueError, match="SMTP_USER and SMTP_PASSWORD"):
+        main.main()
+    server.assert_not_called()
+
+
+def test_one_bad_address_does_not_stop_the_others(server, monkeypatch, capsys, tmp_path):
+    people(("Alice", "alice@example.com", 9, "Python", "Remote"),
+           ("Omar", "omar@example.com", 5, "Java", "Remote")).to_csv(tmp_path / "cvs.csv", index=False)
+    monkeypatch.setenv("SMTP_USER", "hr@example.com")
+    monkeypatch.setenv("SMTP_PASSWORD", "test")
+    server.send_message.side_effect = [smtplib.SMTPRecipientsRefused({}), None]
+    monkeypatch.setattr(sys, "argv", [*ARGUMENTS, "--resumes", str(tmp_path), "--send"])
+    with pytest.raises(SystemExit, match="Not sent: alice"):
+        main.main()
+    assert "Sent 1 of 2" in capsys.readouterr().out

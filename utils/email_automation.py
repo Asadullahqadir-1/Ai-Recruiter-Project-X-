@@ -1,52 +1,45 @@
+import os
 import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+from email.message import EmailMessage
 
-def send_email(to_email, subject, body):
-    smtp_server = 'smtp.gmail.com'
-    smtp_port = 587
-    sender_email = 'example@gmail.com'
-    sender_password = 'password@'
-
-    msg = MIMEMultipart()
-    msg['From'] = sender_email
-    msg['To'] = to_email
-    msg['Subject'] = subject
-
-    msg.attach(MIMEText(body, 'plain'))
-
-    try:
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
-            server.starttls()
-            server.login(sender_email, sender_password)
-            server.send_message(msg)
-        print(f"Email sent to {to_email}")
-    except Exception as e:
-        print(f"Failed to send email to {to_email}: {e}")
+SETTINGS = ("SMTP_USER", "SMTP_PASSWORD")
 
 
-if __name__ == '__main__':
-    recipient_email = 'candidate@example.com'
-    subject = 'Upcoming Meeting with Electronics Inc.'
-    body = '''
-    Dear Candidate,
+def write_invitation(candidate, company: str, position: str, sender: str) -> EmailMessage:
+    message = EmailMessage()
+    message["To"] = candidate.email
+    message["Subject"] = f"Interview for {position} at {company}"
+    message.set_content(f"""Dear {candidate.name},
 
-    We are pleased to inform you that we would like to schedule a meeting with you to discuss potential opportunities at Electronics Inc. 
+Thank you for your interest in {company}. We would like to invite you to an interview.
 
-    **Meeting Details:**
-    - **Date:** September 15, 2024
-    - **Time:** 10:00 AM (PST)
-    - **Location:** Zoom (link will be provided in a follow-up email)
+Position: {position}
+Date: {candidate.interview:%A, %d %B %Y}
+Time: {candidate.interview:%H:%M}
 
-    **About Electronics Inc.:**
-    Electronics Inc. is a leading innovator in the electronics industry, specializing in cutting-edge technology solutions and consumer electronics. Our mission is to drive progress through technology and deliver high-quality products to our customers worldwide.
+Please reply to this email if the time does not suit you.
 
-    We look forward to speaking with you soon!
+Best regards,
+{sender}
+{company}
+""")
+    return message
 
-    Best regards,
-    Harsh Raj
-    HR Manager
-    Electronics Inc.
-    '''
 
-    send_email(recipient_email, subject, body)
+def send_emails(messages: list[EmailMessage]) -> list[str]:
+    """Send everything over one connection. Returns the addresses that failed."""
+    missing = [name for name in SETTINGS if not os.getenv(name)]
+    if missing:
+        raise ValueError(f"Set {' and '.join(missing)} before sending. See README.md.")
+    user, password = (os.environ[name] for name in SETTINGS)
+    failed = []
+    with smtplib.SMTP(os.getenv("SMTP_SERVER", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "587")), timeout=30) as server:
+        server.starttls()
+        server.login(user, password)
+        for message in messages:
+            message["From"] = user
+            try:
+                server.send_message(message)
+            except smtplib.SMTPException:
+                failed.append(message["To"])
+    return failed

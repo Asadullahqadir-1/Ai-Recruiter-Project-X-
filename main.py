@@ -1,45 +1,50 @@
-import pandas as pd
+"""Find matching candidates, give each an interview time and write their invitations.
+
+Nothing is sent unless you add --send."""
+import argparse
+import smtplib
+import sys
+from datetime import datetime
+
 from utils.candidate_sourcing import source_candidates
-from utils.email_automation import send_email
+from utils.email_automation import send_emails, write_invitation
+from utils.interview_booking import book_interviews
+from utils.resume_parser import parse_resumes
+
 
 def main():
-    # Load resumes
-    resumes = pd.read_csv('data/resumes.csv')
-    
-    # Source candidates
-    try:
-        candidates = source_candidates(resumes)
-        print("Filtered Candidates:")
-        print(candidates)
-        
-        # Send email notifications to filtered candidates
-        for _, row in candidates.iterrows():
-            subject = "Exciting Job Opportunity at Electronics Inc."
-            body = f'''
-            Dear {row['name']},
+    options = argparse.ArgumentParser(description=__doc__)
+    options.add_argument("--start", required=True, type=datetime.fromisoformat, help="first interview, such as 2027-01-11T10:00")
+    options.add_argument("--company", required=True)
+    options.add_argument("--position", required=True)
+    options.add_argument("--from-name", required=True, help="the person who signs the invitations")
+    options.add_argument("--skills", default="Python,Java", help="any one of these is enough (default: %(default)s)")
+    options.add_argument("--experience", type=float, default=4, help="fewest years (default: %(default)s)")
+    options.add_argument("--location", default="Remote")
+    options.add_argument("--resumes", default="data", help="folder with the CSV files (default: %(default)s)")
+    options.add_argument("--send", action="store_true", help="really send the emails")
+    args = options.parse_args()
+    if args.start < datetime.now():
+        raise ValueError("The first interview must be in the future.")
 
-            We are thrilled to inform you about a fantastic job opportunity at Electronics Inc.
+    skills = [skill.strip() for skill in args.skills.split(",") if skill.strip()]
+    candidates = source_candidates(parse_resumes(args.resumes), skills, args.experience, args.location)
+    booked = book_interviews(candidates, args.start)
+    messages = [write_invitation(person, args.company, args.position, args.from_name) for person in booked.itertuples()]
 
-            **Position:** Software Engineer
-            **Location:** Remote
-            **Date:** September 15, 2024
-            **Time:** 10:00 AM (PST)
-            **Location:** Zoom (link will be provided in a follow-up email)
+    if not args.send:
+        for message in messages:
+            print(f"To: {message['To']}\nSubject: {message['Subject']}\n\n{message.get_content()}\n{'-' * 60}")
+        print(f"{len(messages)} invitation(s) written, none sent. Add --send to send them.")
+        return
+    failed = send_emails(messages)
+    print(f"Sent {len(messages) - len(failed)} of {len(messages)}.")
+    if failed:
+        sys.exit("Not sent: " + ", ".join(failed))
 
-            **About Electronics Inc.:**
-            Electronics Inc. is a leading innovator in the electronics industry, specializing in cutting-edge technology solutions and consumer electronics. Our mission is to drive progress through technology and deliver high-quality products to our customers worldwide.
-
-            We would love to discuss this opportunity with you in detail.
-
-            Best regards,
-            Harsh Raj
-            HR Manager
-            InovoAI.
-            '''
-
-            send_email(row['email'], subject, body)
-    except ValueError as e:
-        print(f"Error: {e}")
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, smtplib.SMTPException) as e:
+        sys.exit(f"Error: {e}")
