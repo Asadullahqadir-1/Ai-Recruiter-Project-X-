@@ -22,6 +22,7 @@ def main():
     options.add_argument("--experience", type=float, default=4, help="fewest years (default: %(default)s)")
     options.add_argument("--location", default="Remote")
     options.add_argument("--resumes", default="data", help="folder with the CSV files (default: %(default)s)")
+    options.add_argument("--save", help="write the interview list to a new CSV file")
     options.add_argument("--send", action="store_true", help="really send the emails")
     args = options.parse_args()
     if args.start < datetime.now():
@@ -30,6 +31,11 @@ def main():
     skills = [skill.strip() for skill in args.skills.split(",") if skill.strip()]
     candidates = source_candidates(parse_resumes(args.resumes), skills, args.experience, args.location)
     booked = book_interviews(candidates, args.start)
+    if args.save:
+        # utf-8-sig lets Excel show accented letters correctly. Mode "x" never replaces a file.
+        booked[["interview", "name", "email", "experience", "skills"]].to_csv(
+            args.save, index=False, mode="x", encoding="utf-8-sig", date_format="%Y-%m-%d %H:%M")
+        print(f"Saved the interview list to {args.save}")
     messages = [write_invitation(person, args.company, args.position, args.from_name) for person in booked.itertuples()]
 
     if not args.send:
