@@ -26,6 +26,7 @@ This only shows the invitations. Nothing is sent. Useful options:
 | `--experience 2` | Fewest years of experience | 4 |
 | `--location Lahore` | Must match the location column | Remote |
 | `--resumes folder` | Folder with your CSV files | data |
+| `--save list.csv` | Also write the interview list to a new file | off |
 | `--send` | Really send the emails | off |
 
 The CSV files need these columns: `name`, `email`, `experience`, `skills`, `location`.
